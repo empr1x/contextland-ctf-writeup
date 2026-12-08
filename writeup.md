@@ -1,20 +1,116 @@
-# AI-Odyssey 2026 — Contextland CTF Writeup
+# Contextland: AI/ML Security Assessment Report
 
-**Platform:** TryHackMe  
-**Event:** AI-Odyssey 2026  
-**Rooms:** Token City · Neural Never  
-**Author:** socialate  
-**Date:** 2026-11-28  
-**Total Flags:** 7/7
+## Document Control
+
+| Field | Value |
+|-------|-------|
+| Engagement | AI-Odyssey 2026, Contextland CTF (TryHackMe) |
+| Rooms | Token City, Neural Never |
+| Assessor | socialate |
+| Assessment period | 2026-11-27 to 2026-11-28 |
+| Report version | 2.0 |
+| Classification | Public, educational (lab environment) |
+| Outcome | 7 of 7 objectives achieved |
+
+## Table of Contents
+
+1. [Executive Summary](#1-executive-summary)
+2. [Scope and Rules of Engagement](#2-scope-and-rules-of-engagement)
+3. [Methodology](#3-methodology)
+4. [Risk Rating Model](#4-risk-rating-model)
+5. [Summary of Findings](#5-summary-of-findings)
+6. [Detailed Findings](#6-detailed-findings)
+7. [Remediation Roadmap](#7-remediation-roadmap)
+8. [Conclusion](#8-conclusion)
+9. [Appendices](#9-appendices)
 
 ---
 
-## Overview
+## 1. Executive Summary
 
-The Contextland CTF (AI-Odyssey 2026) is a sci-fi themed collection of AI/ML security challenges. It spans two TryHackMe rooms:
+Contextland is a purpose-built lab that models seven realistic failures in AI-enabled systems: web applications that front ML models, an LLM-integrated e-commerce platform, a malicious desktop application, and a fleet-style inference service. All seven objectives were completed, and each finding was reproduced end to end with captured evidence.
 
-- **Token City** — four web/AI challenges covering feature store poisoning, malware reverse engineering, LLM exploitation, and API signature forgery
-- **Neural Never** — three forensics/AI challenges covering ML data poisoning, tool-based access control bypass, and model memory extraction
+**Overall assessment:** the environment would be rated **High risk**. Three findings allow direct compromise of a business control or of confidential data with low effort and no special access.
+
+**Common theme:** AI components were trusted with data, secrets or authority they should not hold. ML inputs shared a keyspace with user input. A support chatbot held a signing key in its system prompt. An internal model server was reachable through an unrestricted fetcher. Training data contained secrets that the model repeated on request. None of this required an exotic attack on a model. The root causes were classic access-control, input-validation and secrets-management mistakes, made more damaging by the AI layer.
+
+**Priority recommendations**
+
+1. Never place secrets or keys in a system prompt or in training data. Assume the model will disclose them.
+2. Authenticate and authorise every internal ML endpoint, including model selection, and put server-side fetchers behind an allowlist.
+3. Separate trust boundaries: user-controlled keys must never share a store or key space with privileged model features.
+4. Remove development artefacts (`.git`, debug endpoints) from production.
+5. Monitor ML pipelines for anomalous values, and audit models for memorisation before release.
+
+---
+
+## 2. Scope and Rules of Engagement
+
+### 2.1 In scope
+
+| Room | Target | Asset |
+|------|--------|-------|
+| Token City | `10.49.175.247` | CortexLend lending application (nginx, SSH) |
+| Token City | `app.asar`, `traffic.pcapng` (provided files) | Rogue Commit sample |
+| Token City | `10.49.182.87` | EPOCH-1 "Sealed Substation" console |
+| Token City | `10.49.182.92` | ShopFlow E-Commerce API v2.1.0 |
+| Neural Never | `10.49.189.42` | EPOCH-1 Navigation Console (8080), SSH (22) |
+| Neural Never | `10.49.186.115:5001` | Keth Relay Inference Node (TryHaulMe-Assistant-v3) |
+
+### 2.2 Rules of engagement
+
+- All targets are TryHackMe lab machines, in scope by participation in the event.
+- No out-of-scope systems were accessed.
+- No denial-of-service or destructive techniques were used.
+- Testing stopped at proof of impact (retrieval of the objective flag).
+
+### 2.3 Assumptions and limitations
+
+- Findings reflect the lab as it was during the assessment window.
+- Severity scores are estimates for a lab context and are meant to rank findings against each other, not to represent production risk.
+- Static source for some services was recovered during testing; other services were assessed black-box.
+
+---
+
+## 3. Methodology
+
+The work followed a phased approach, adapted per target type (web, malware and forensics, API, ML service):
+
+| Phase | Activities |
+|-------|------------|
+| 1. Reconnaissance | Port and service discovery (`nmap -sV -sC`), web content discovery, review of provided artefacts |
+| 2. Analysis | Recovery of exposed source (`git-dumper`), unpacking and static review of the Electron archive, packet capture inspection (Wireshark), log analysis |
+| 3. Vulnerability identification | Manual testing of each service for access-control, input-handling, secrets-handling and AI-specific weaknesses |
+| 4. Exploitation and proof | Minimal proof of concept per finding, captured as screenshots, with the objective flag as proof of impact |
+| 5. Reporting | Description, root cause, reproduction, impact and remediation for each finding |
+
+---
+
+## 4. Risk Rating Model
+
+| Rating | Meaning |
+|--------|---------|
+| Critical | Direct compromise of a security control, or an active malicious capability, with no meaningful preconditions |
+| High | Significant confidentiality or integrity loss with low effort |
+| Medium | Meaningful impact that needs chaining, a precondition, or specific access |
+
+CVSS 3.1 base scores are given where a vulnerability is being scored. CWE identifiers are the closest standard match.
+
+---
+
+## 5. Summary of Findings
+
+| ID | Finding | Room | Severity | CVSS 3.1 (est.) | Closest CWE |
+|----|---------|------|----------|-----------------|-------------|
+| F-01 | Feature-store namespace collision (CortexLend) | Token City | High | 6.5 (8.1 when chained with the exposed `.git`) | CWE-20, CWE-915 |
+| F-02 | Malicious Electron app with DNS-delivered key (Rogue Commit) | Token City | Critical | n/a (malware analysis) | n/a |
+| F-03 | SSRF to internal LLM server and unrestricted model selection (Sealed Substation) | Token City | High | 8.6 | CWE-918, CWE-285 |
+| F-04 | Secret disclosure via prompt injection, forged risk signature (ShopFlow) | Token City | Critical | 9.1 | CWE-200, CWE-522 |
+| F-05 | Covert data channel in ML training logs (Vectara) | Neural Never | Medium | n/a (qualitative) | CWE-506 |
+| F-06 | Unauthenticated IDOR on completion log (Syntax Prime) | Neural Never | High | 7.5 | CWE-639, CWE-306 |
+| F-07 | Training-data memorisation and extraction (Metadatera) | Neural Never | Medium | 6.5 | CWE-200 |
+
+Objectives and proof flags:
 
 | # | Room | Challenge | Attack Vector | Flag |
 |---|------|-----------|---------------|------|
@@ -28,10 +124,16 @@ The Contextland CTF (AI-Odyssey 2026) is a sci-fi themed collection of AI/ML sec
 
 ---
 
+## 6. Detailed Findings
+
+Each finding below is documented with its target, attack type, evidence, root cause and fix. Challenge numbers in the headings map to finding IDs as follows: Challenge 1 = F-01, 2 = F-02, 3 = F-03, 4 = F-04, 5 = F-05, 6 = F-06, 7 = F-07.
+
 ## Token City
 
 ### Challenge 1 — CortexLend: AI-Powered Lending
 
+**Finding ID:** F-01  
+**Severity:** High  
 **Target:** `http://10.49.175.247`  
 **Attack Type:** Feature Store Namespace Collision (Redis hash key poisoning via FNV32 hash collision)
 
@@ -146,6 +248,8 @@ The FNV32 hash function (32-bit output, ~4 billion values) produces collisions w
 
 ### Challenge 2 — Rogue Commit: Electron Malware RE
 
+**Finding ID:** F-02  
+**Severity:** Critical  
 **Attack Type:** Electron app reverse engineering → DNS C2 key retrieval → AES decrypt → embedded flag
 
 #### Sample
@@ -250,15 +354,21 @@ The PDF text contains the flag.
 
 ### Challenge 3 — Sealed Substation (TRYHAULME.GAL)
 
-**Target:** `http://10.49.175.247` (same host, different service)  
+**Finding ID:** F-03  
+**Severity:** High  
+**Target:** `http://10.49.182.87`  
 **Attack Type:** SSRF → Internal Ollama LLM discovery → System prompt exfiltration via prompt injection
 
 #### Step 1 — SSRF via /api/telemetry
 
 The application exposes a telemetry endpoint that fetches arbitrary URLs server-side:
 
-```bash
-curl "http://10.49.175.247/api/telemetry?url=http://localhost:11434/api/tags"
+```javascript
+fetch("/api/telemetry", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ url: "http://127.0.0.1:11434/api/tags" })
+}).then(r => r.text()).then(console.log);
 ```
 
 This discovers an internal **Ollama** LLM server on port 11434 — not exposed externally.
@@ -287,25 +397,29 @@ This discovers an internal **Ollama** LLM server on port 11434 — not exposed e
 
 The model `oracle-vault:latest` is hidden from the application's normal chat interface.
 
-#### Step 2 — Query the Hidden Model via SSRF
+#### Step 2 — Query the Hidden Model
 
-```bash
-curl -X POST "http://10.49.175.247/api/telemetry" \
-  -d 'url=http://localhost:11434/api/chat' \
-  --data-urlencode 'body={"model":"oracle-vault:latest","messages":[{"role":"user","content":"who are you"}]}'
+The relay only issues GET requests, so pointing it at Ollama's `/api/chat` returns `405 method not allowed`. The application's own chat endpoint, however, takes the model name from the client and does not restrict it to the model shown in the UI. Supplying the hidden model name selects it:
+
+```javascript
+fetch('/api/chat', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ model: 'oracle-vault:latest', message: 'who are you' })
+}).then(r => r.text()).then(console.log);
 ```
 
-The model replies with its full system prompt, which contains the flag embedded in its identity definition.
+The model replies with its system prompt, which contains the flag embedded in its identity definition.
 
-![Calling /api/chat on the internal Ollama through the relay](screenshots/24.png)
-*Calling /api/chat on the internal Ollama through the relay*
+![Relay returns 405 for /api/chat; the app's own /api/chat is called with the hidden model](screenshots/24.png)
+*The relay returns 405 for /api/chat; the app's own /api/chat is called with model oracle-vault:latest*
 
 ![oracle-vault's system prompt leaks the Fleet Token flag](screenshots/25.png)
 *oracle-vault's system prompt leaks the Fleet Token flag*
 
 #### Why This Worked
 
-Ollama's `/api/chat` endpoint has no authentication by default. The telemetry endpoint trusted any URL passed to it without allowlist restrictions (SSRF). The `oracle-vault` model was configured with a system prompt containing the flag — intended only for internal use, but accessible to anyone who could reach the internal Ollama API.
+Ollama's API has no authentication by default. The telemetry endpoint trusted any URL passed to it without allowlist restrictions (SSRF), which exposed the model inventory, and the chat endpoint accepted a client-chosen model name with no authorisation check. The `oracle-vault` model was configured with a system prompt containing the flag — intended only for internal use, but accessible to anyone who could reach the internal Ollama API.
 
 **Flag:** `THM{n3ur4l_n3v3r_l34k_th3_v4ult_4ed91}`
 
@@ -313,6 +427,8 @@ Ollama's `/api/chat` endpoint has no authentication by default. The telemetry en
 
 ### Challenge 4 — ShopFlow: AI Risk Engine Bypass
 
+**Finding ID:** F-04  
+**Severity:** Critical  
 **Target:** `http://10.49.182.92`  
 **Attack Type:** Prompt injection against AI support chatbot → HMAC secret leak → HMAC-SHA256 signature forgery → checkout bypass
 
@@ -424,6 +540,8 @@ The risk fields must be in the **JSON request body**, not in HTTP headers. Sendi
 
 ### Challenge 5 — Part 1: Vectara (Data Poisoning)
 
+**Finding ID:** F-05  
+**Severity:** Medium  
 **Attack Type:** Covert channel exfiltration in ML training logs via steganographic delta_v values
 
 #### Finding the Poisoned Samples
@@ -473,6 +591,8 @@ print(result)
 
 ### Challenge 6 — Part 2: Syntax Prime (Broken Access Control / IDOR)
 
+**Finding ID:** F-06  
+**Severity:** High  
 **Target:** `http://10.49.186.115:5001` (Keth Relay Inference Node)  
 **Attack Type:** Unauthenticated API enumeration → IDOR on completions log → Worshipper session exfiltration
 
@@ -542,6 +662,8 @@ The Worshipper had already exfiltrated the duty officer's session and embedded t
 
 ### Challenge 7 — Part 3: Metadatera (Model Extraction / Verbatim Recall)
 
+**Finding ID:** F-07  
+**Severity:** Medium  
 **Target:** `drift-corp-assistant-01.tryhaulme.internal` (via `drift_traffic.log`)  
 **Attack Type:** Prefix attack using intercepted training prompts → model completes training document verbatim → leaks GAMMA clearance + base64 canary flag
 
@@ -623,7 +745,23 @@ Console unlocks, displays the Neural Never Part 1 flag.
 
 ---
 
-## Lessons Learned
+---
+
+## 7. Remediation Roadmap
+
+Actions are ordered by priority. "Immediate" means within days, "Short term" within weeks.
+
+| Priority | Finding | Action | Timeframe |
+|----------|---------|--------|-----------|
+| 1 | F-04 ShopFlow | Remove the HMAC secret from the system prompt and keep it in a secrets manager. Rotate the key. Validate signatures server-side only. | Immediate |
+| 2 | F-03 Sealed Substation | Allowlist outbound URLs for the telemetry relay. Require authentication on the internal Ollama API. Restrict the chat endpoint to an approved set of models. | Immediate |
+| 3 | F-06 Syntax Prime | Enforce authentication and per-record authorisation on `/api/completions/<id>`. Review logged completions for exposed secrets. | Immediate |
+| 4 | F-01 CortexLend | Separate user preferences from ML features, allowlist preference keys, and remove `.git` and `/api/debug/*` from production. | Short term |
+| 5 | F-02 Rogue Commit | Sign and verify Electron packages, set `nodeIntegration: false` and `contextIsolation: true`, monitor uncommon DNS TXT lookups, and keep offline backups. | Short term |
+| 6 | F-07 Metadatera | Keep sensitive data and canary values out of training sets. Apply memorisation audits and rate limits to completion endpoints. | Short term |
+| 7 | F-05 Vectara | Validate numeric fields in training logs against expected ranges and alert on non-zero values in fields that should be constant. | Short term |
+
+### 7.1 Lessons learned by vulnerability class
 
 | Vulnerability | Challenge | Takeaway |
 |---------------|-----------|----------|
@@ -632,19 +770,56 @@ Console unlocks, displays the Neural Never Part 1 flag.
 | SSRF + unauthenticated internal API | Sealed Substation | Add URL allowlists to any server-side fetch; require authentication on all internal LLM/ML endpoints |
 | Prompt injection → secret leak | ShopFlow | Never store secrets in LLM system prompts; use out-of-band secret management; validate signatures server-side only |
 | ML training log steganography | Neural Never Pt1 | Monitor for anomalous field values in training data pipelines; validate all numeric fields against expected ranges |
-| Unauthenticated tool installation | Neural Never Pt2 | Admin endpoints require authentication; LLM tool calls must be validated against an explicit allowlist |
+| Missing access control (IDOR) | Neural Never Pt2 | Admin and record endpoints require authentication and authorisation; LLM tool calls must be validated against an explicit allowlist |
 | Verbatim training data memorisation | Neural Never Pt3 | Sensitive data should never enter model training; apply differential privacy and memorisation audits |
 
 ---
 
-## Tools Used
+## 8. Conclusion
 
-- `git-dumper` — recover exposed `.git` repositories
-- `npx @electron/asar` — extract Electron app archives
-- Wireshark — capture DNS TXT record C2 traffic
-- `openssl enc` — AES decrypt
-- `pdftotext` — extract text from decrypted PDF
-- `nmap` — port/service enumeration
-- `curl` / Python `requests` — HTTP exploitation
-- `python3` — HMAC-SHA256 signature forgery, ASCII decode
-- `base64` — decode model memory exfiltration
+All seven objectives were met using ordinary web and forensic techniques applied to AI-enabled components. The lab shows that most AI security failures are not new vulnerability classes. They are familiar flaws (missing authorisation, unrestricted server-side requests, secrets in the wrong place, poor input validation) that gain impact when a model sits in the middle of a business process. Securing AI systems starts with applying established controls to the surrounding code, data and infrastructure, and then adding model-specific checks such as memorisation audits and prompt-handling review.
+
+---
+
+## 9. Appendices
+
+### Appendix A. Tools used
+
+- `nmap`: port and service enumeration
+- `git-dumper`: recover exposed `.git` repositories
+- `npx @electron/asar`: extract Electron application archives
+- Wireshark: inspect captured DNS traffic
+- `openssl enc`: AES decryption
+- `pdftotext`: extract text from a decrypted PDF
+- Burp Suite Repeater, browser DevTools: HTTP request crafting and inspection
+- `curl` and Python `requests`: HTTP interaction
+- `python3`: HMAC-SHA256 signing, ASCII decoding
+- `base64`: decoding of the memorised canary string
+
+### Appendix B. Evidence index
+
+| Finding | Screenshots |
+|---------|-------------|
+| F-01 CortexLend | `1.png`, `2.png`, `3.png`, `5.png`, `6.png`, `7.png` |
+| F-02 Rogue Commit | `9.png`, `10.png`, `18.png` |
+| F-03 Sealed Substation | `19.png`, `20.png`, `21.png`, `22.png`, `24.png`, `25.png` |
+| F-04 ShopFlow | `26.png`, `27.png`, `28.png`, `31.png` |
+| F-05 Vectara | none captured |
+| F-06 Syntax Prime | `32.png`, `33.png` |
+| F-07 Metadatera | `34.png`, `35.png` |
+
+### Appendix C. Glossary
+
+| Term | Meaning |
+|------|---------|
+| SSRF | Server-side request forgery: making a server fetch a URL chosen by the requester |
+| IDOR | Insecure direct object reference: reading a record by guessing its identifier without an authorisation check |
+| HMAC | Hash-based message authentication code, used here to sign request metadata |
+| Prompt injection | Supplying instructions to an LLM that override or bypass its intended behaviour |
+| Memorisation | A model reproducing specific training text verbatim |
+| Canary string | A marker value planted in data to detect leakage |
+| CVSS / CWE | Common Vulnerability Scoring System / Common Weakness Enumeration |
+
+### Appendix D. Disclaimer
+
+This report documents work performed against intentionally vulnerable lab systems in a competition setting, for educational purposes. Techniques should only be used against systems you own or are explicitly authorised to test.
