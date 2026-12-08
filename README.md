@@ -22,7 +22,6 @@ Writeup for the **Contextland** CTF (AI-Odyssey 2026, TryHackMe): seven AI/ML se
 .
 ├── README.md       # this overview
 ├── writeup.md      # full walkthrough with embedded screenshots
-├── notes.md        # raw working notes taken during the CTF
 └── screenshots/    # evidence images referenced by writeup.md
 ```
 
